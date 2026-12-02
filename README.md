@@ -133,16 +133,22 @@ Estas alternativas se evaluaron y no se usan en la versión 1:
 Recorrido de una exportación de historia clínica hasta el dataset de entrenamiento:
 
 ```mermaid
-flowchart LR
-    ips["HCE de la IPS<br/>FHIR Bulk Data"] --> aterrizaje["Bucket de aterrizaje<br/>Cloud Storage"]
-    aterrizaje --> fhir["FHIR store<br/>Cloud Healthcare API"]
-    fhir -->|desidentificación| fhirdeid["FHIR store<br/>desidentificado"]
-    fhirdeid -->|exportación| bronce[("BigQuery<br/>clinico_bronce")]
-    bronce --> validar{"Validación<br/>Pandera"}
-    validar -->|lote válido| plata[("clinico_plata")]
-    validar -->|lote con errores| cuarentena[("clinico_cuarentena")]
-    plata --> oro[("clinico_oro")]
-    oro -->|dvc push| dvc["Snapshot Parquet<br/>remoto DVC"]
+flowchart TB
+    subgraph restringido["Proyecto restringido"]
+        direction LR
+        ips["HCE de la IPS<br/>FHIR Bulk Data"] --> aterrizaje["Bucket de aterrizaje<br/>Cloud Storage"]
+        aterrizaje --> fhir["FHIR store<br/>Cloud Healthcare API"]
+        fhir -->|desidentificación| fhirdeid["FHIR store<br/>desidentificado"]
+    end
+    subgraph ml["Proyecto de ML"]
+        direction LR
+        bronce[("BigQuery<br/>clinico_bronce")] --> validar{"Validación<br/>Pandera"}
+        validar -->|lote válido| plata[("clinico_plata")]
+        validar -->|lote con errores| cuarentena[("clinico_cuarentena")]
+        plata --> oro[("clinico_oro")]
+        oro -->|dvc push| dvc["Snapshot Parquet<br/>remoto DVC"]
+    end
+    restringido -->|exportación a BigQuery| ml
 ```
 
 ### 4.1 Fuentes
@@ -392,14 +398,20 @@ La etiqueta de la imagen combina la versión del servicio y la del modelo, por e
 Camino de un modelo nuevo desde el registro hasta los usuarios:
 
 ```mermaid
-flowchart LR
-    reg["MLflow<br/>alias challenger"] --> pr["PR que cambia<br/>modelo.lock"]
-    pr -->|aprobación clínica y merge| cd["GitHub Actions<br/>cd.yaml"]
-    cd --> staging["Cloud Run<br/>staging"]
-    staging -->|aprobación manual| sombra["Producción<br/>en sombra"]
-    sombra --> canario["Canario<br/>grupo piloto"]
-    canario --> general["General<br/>alias champion"]
-    general -->|2 semanas después| local["Imagen para<br/>modo local"]
+flowchart TB
+    subgraph promocion["Promoción"]
+        direction LR
+        reg["MLflow<br/>alias challenger"] --> pr["PR que cambia<br/>modelo.lock"]
+        pr -->|aprobación clínica y merge| cd["GitHub Actions<br/>cd.yaml"]
+        cd --> staging["Cloud Run<br/>staging"]
+    end
+    subgraph gradual["Producción gradual"]
+        direction LR
+        sombra["Sombra"] --> canario["Canario<br/>grupo piloto"]
+        canario --> general["General<br/>alias champion"]
+        general -->|2 semanas después| local["Imagen para<br/>modo local"]
+    end
+    promocion -->|aprobación manual| gradual
 ```
 
 | Fase | Qué pasa | Duración | Para avanzar |
