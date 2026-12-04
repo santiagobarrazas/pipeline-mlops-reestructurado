@@ -438,17 +438,19 @@ Las instalaciones locales reciben una versión nueva dos semanas después del de
 ### 6.5 Modo nube
 
 ```mermaid
-flowchart LR
+flowchart TB
+    subgraph local["Modo local"]
+        direction LR
+        m2["Médico<br/>navegador"] -->|localhost:8000| cont["Contenedor medpredict<br/>Docker o Podman"]
+        cont --> sqlite[("SQLite")]
+    end
     subgraph nube["Modo nube"]
+        direction LR
         m1["Médico<br/>navegador"] -->|HTTPS y OIDC| lb["Load Balancer<br/>Cloud Armor"]
         lb --> run["Cloud Run<br/>medpredict-api"]
         run --> bq[("BigQuery<br/>predicciones")]
     end
-    subgraph local["Modo local"]
-        m2["Médico<br/>navegador"] -->|localhost:8000| cont["Contenedor medpredict<br/>Docker o Podman"]
-        cont --> sqlite[("SQLite")]
-    end
-    sqlite -.->|sincronización opcional| run
+    local -.->|sincronización opcional de registros| nube
 ```
 
 Las peticiones del médico llegan por HTTPS a Cloud Load Balancing, donde Cloud Armor aplica reglas de firewall de aplicación y un límite de 60 peticiones por minuto por usuario, y de ahí al servicio de Cloud Run `medpredict-api`. El servicio tiene 2 vCPU y 4 GB de memoria (para que quepan champion y challenger durante la fase de sombra), concurrencia de 20, una instancia mínima para evitar arranques en frío y un máximo de 10.
@@ -637,15 +639,20 @@ Las métricas de desempeño solo usan predicciones con diagnóstico confirmado, 
 Todos los disparadores ejecutan el DAG `entrenamiento`:
 
 ```mermaid
-flowchart LR
-    a[extraer_snapshot] --> b[validar] --> c[construir_features] --> d[versionar_dvc]
-    d --> e1[entrenar_comun]
-    d --> e2[entrenar_huerfanas]
-    e1 --> f[combinar]
-    e2 --> f
-    f --> g[evaluar] --> h{compuerta}
-    h -->|cumple| i[registrar_challenger] --> j[abrir_pr_promocion]
-    h -->|no cumple| k[notificar_equipo]
+flowchart TB
+    subgraph datos["Preparación de datos"]
+        direction LR
+        a[extraer_snapshot] --> b[validar] --> c[construir_features] --> d[versionar_dvc]
+    end
+    subgraph modelos["Entrenamiento y compuerta"]
+        direction LR
+        e1[entrenar_comun] --> f[combinar]
+        e2[entrenar_huerfanas] --> f
+        f --> g[evaluar] --> h{compuerta}
+        h -->|cumple| i[registrar_challenger] --> j[abrir_pr_promocion]
+        h -->|no cumple| k[notificar_equipo]
+    end
+    datos --> modelos
 ```
 
 Ningún modelo llega a producción sin aprobación humana. El re-entrenamiento es automático hasta el PR de promoción; desde ahí sigue el camino de la [sección 6.4](#64-despliegue-continuo).
